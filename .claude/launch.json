@@ -4,8 +4,20 @@
     {
       "name": "demo",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "docs:dev"],
+      "runtimeArgs": [
+        "run",
+        "docs:dev"
+      ],
       "port": 5555
+    },
+    {
+      "name": "demo-src",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd demo && CC_SRC=1 npx vite --port 5560 --strictPort"
+      ],
+      "port": 5560
     }
   ]
 }

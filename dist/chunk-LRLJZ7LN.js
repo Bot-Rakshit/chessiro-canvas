@@ -1,0 +1,2 @@
+var t=null;function l(e){t=e;}function i(){return t}var o="import { enable3d } from 'chessiro-canvas/3d'; enable3d();  (needs: npm i three)";function a(e){if(t)return t;throw new Error(`chessiro-canvas: ${e} needs the WebGL 3D add-on. Call once at startup: ${o}`)}var r=new WeakMap;function d(e,n){return r.set(e,n),()=>{r.get(e)===n&&r.delete(e);}}function s(e){return e?r.get(e)?.()??null:null}export{l as a,i as b,a as c,d,s as e};//# sourceMappingURL=chunk-LRLJZ7LN.js.map
+//# sourceMappingURL=chunk-LRLJZ7LN.js.map

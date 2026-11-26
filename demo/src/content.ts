@@ -9,6 +9,7 @@ export const SECTIONS = [
   { id: 'teaching', label: 'Teaching' },
   { id: 'drills', label: 'Drills' },
   { id: 'cinematics', label: 'Cinematics' },
+  { id: 'broadcast', label: 'Broadcast' },
   { id: 'styling', label: 'Styling' },
   { id: 'api', label: 'API reference' },
   { id: 'engines', label: 'Engines' },
@@ -242,6 +243,21 @@ await playback.finished;   // or playback.cancel() to stop mid-sequence
 // One-off primitives, outside a script:
 await boardRef.current.cinematicMove('g1', 'f3', { style: 'slam' });
 await boardRef.current.cinematicMove('c4', 'f7', { style: 'meteor' }); // trail + blast
+
+// Physical choreography: anticipation, gravity, squash, contact shadows
+// that shrink with height, dust and debris, shake only on heavy impacts.
+await boardRef.current.cinematicMove('c4', 'b3', { style: 'quiet' });     // velvet glide + glint
+await boardRef.current.cinematicMove('d3', 'h7', { style: 'sacrifice' }); // the offering
+await boardRef.current.cinematicMove('f3', 'e5', { style: 'charge' });    // knight: two hops
+await boardRef.current.cinematicMove('e1', 'e7', { style: 'rookLift' });  // rise, glide, drop
+await boardRef.current.cinematicMove('f3', 'f7', { style: 'thunder' });   // strike from above
+await boardRef.current.cinematicMove('d1', 'd8', { style: 'ram' });       // grounded charge
+
+// How the captured piece leaves — works with every style:
+// 'blast' | 'shatter' | 'topple' | 'knockback' | 'dissolve'
+await boardRef.current.cinematicMove('g1', 'f3', { style: 'slam', captureEffect: 'shatter' });
+// En passant: send the capture effect to the pawn actually taken.
+await boardRef.current.cinematicMove('e5', 'd6', { style: 'ram', captureSquare: 'd5' });
 await boardRef.current.squareBurst('e4', { kind: 'both' });
 await boardRef.current.popBadge('f7', { text: '!!' });
 await boardRef.current.popBanner({ text: 'CHECKMATE' });
@@ -250,7 +266,7 @@ await boardRef.current.celebrate();     // confetti + fireworks
 // Special-move spectacles:
 await boardRef.current.promotionBeam('e8', { fromPiece: 'wP', piece: 'wQ' });
 await boardRef.current.implode('d5');   // en passant "black hole"
-await boardRef.current.castleSwap('e1', 'g1', 'h1', 'f1'); // 3D teleport swap
+await boardRef.current.castleSwap('e1', 'g1', 'h1', 'f1', { style: 'vault' }); // rook vaults the king
 await boardRef.current.drawLaser('c4', 'f7', { persist: true });
 const spot = boardRef.current.spotlight(['c4', 'f7']); // dim all but these
 spot.clear();
@@ -260,8 +276,9 @@ const drift = boardRef.current.camera.drift(); // Ken Burns wander
 drift.stop();
 boardRef.current.clearCinematics(); // cancel everything + reset camera
 
-// Styles: brilliant | great | smooth | slam | meteor. Tune per move with
-// trail, flash, victimBlast, impactShake and onImpact (sound/haptics hook).
+// Styles: brilliant | great | smooth | slam | meteor | quiet | sacrifice |
+// charge | rookLift | thunder | ram. Tune per move with captureEffect, dust,
+// glint, trail, flash, victimBlast, impactShake and onImpact (sound hook).
 // Respects prefers-reduced-motion (degrades to a plain glide);
 // pass { force: true } to override. Use interactive={false} —
 // camera transforms break pointer-to-square math until reset().`;
@@ -370,7 +387,7 @@ export const REF_GROUPS: { title: string; rows: { name: string; sig: string; not
   {
     title: 'Cinematics',
     rows: [
-      { name: 'cinematicMove', sig: '(from, to, options?) => Promise', notes: 'Choreographed flight: spins, arc, glow, landing.' },
+      { name: 'cinematicMove', sig: '(from, to, options?) => Promise', notes: "Choreographed flight. Styles: brilliant, great, smooth, slam, meteor, quiet, sacrifice, charge, rookLift, thunder, ram; captureEffect: blast, shatter, topple, knockback, dissolve." },
       { name: 'playCinematic', sig: '(steps, options?) => CinematicPlayback', notes: 'Run a scripted sequence.' },
       { name: 'squareBurst', sig: '(square, options?) => Promise', notes: 'Sparkles and/or shockwave ring.' },
       { name: 'popBadge', sig: '(square, options) => Promise', notes: 'Annotation badge (!!, ?).' },
@@ -385,7 +402,73 @@ export const REF_GROUPS: { title: string; rows: { name: string; sig: string; not
       { name: 'drawLaser', sig: '(from, to, options?) => Promise', notes: 'Animated glowing threat beam.' },
       { name: 'drawArrow', sig: '(from, to, options?) => Promise', notes: 'Arrow draws itself, then the head pops in.' },
       { name: 'camera', sig: 'CameraController', notes: 'zoomTo, zoomOut, tilt, shake, drift, reset.' },
-      { name: 'clearCinematics', sig: '() => void', notes: 'Cancel everything and reset the camera.' },
+      { name: 'clearCinematics', sig: '() => void', notes: 'Cancel everything, clear broadcast overlays, reset the camera and return a 3D board to 2D.' },
+    ],
+  },
+  {
+    title: 'Broadcast: zones',
+    rows: [
+      { name: 'broadcast.zone', sig: '(squares, options?) => ZoneHandle', notes: 'Opt-in: enableBroadcast() from chessiro-canvas/broadcast. Gold-leaf inlay around squares, warm light inside, optional engraved plaque.' },
+      { name: 'broadcast.lockOn', sig: '(square, options?) => LockOnHandle', notes: 'Theatre followspot swings onto a square and dims the rest. retarget / setLabel / clear.' },
+      { name: 'broadcast.corridor', sig: '(from, to, options?) => CorridorHandle', notes: 'Light rakes a file, rank or diagonal; each square heats like a metal plate.' },
+      { name: 'broadcast.candidates', sig: '(from, targets, options?) => CandidatesHandle', notes: 'Candidate moves as gold pen strokes with engraved tags. highlight(i).' },
+      { name: 'broadcast.velvetStage', sig: '(squares, options?) => VelvetStageHandle', notes: 'The rest of the board sinks under velvet shade; the squares rise under a lamp.' },
+      { name: 'broadcast.coinDrop', sig: '(squares, options?) => CoinDropHandle', notes: 'Numbered gold coins drop, bounce and settle. add / remove.' },
+      { name: 'broadcast.cordon', sig: '(squares, options?) => CordonHandle', notes: 'Brass stanchions and a velvet rope close squares off.' },
+      { name: 'broadcast.clearZone', sig: '(id?, durationMs?) => Promise', notes: 'Clear one zone by id, or all zones.' },
+    ],
+  },
+  {
+    title: 'Broadcast: tactics',
+    rows: [
+      { name: 'broadcast.pin', sig: '(pinner, pinned, behind, options?) => TacticHandle', notes: 'Gold wire nailed through the pinned piece, which strains and is yanked back.' },
+      { name: 'broadcast.skewer', sig: '(attacker, front, back, options?) => TacticHandle', notes: 'A gold lance shoves the front piece aside and runs on.' },
+      { name: 'broadcast.xray', sig: '(attacker, through, target, options?) => TacticHandle', notes: 'The middle piece turns to warm glass as light passes through.' },
+      { name: 'broadcast.fork', sig: '(forker, targets, options?) => TacticHandle', notes: 'Mini-slam, then filaments hit every target on one frame.' },
+      { name: 'broadcast.doubleCheck', sig: '(king, checkers, options?) => TacticHandle', notes: 'Two shafts of light land on the king together.' },
+      { name: 'broadcast.discoveredAttack', sig: '(mover, revealedFrom, target, options?) => TacticHandle', notes: 'A wedge of light floods the line as the mover steps off. Pair with cinematicMove.' },
+      { name: 'broadcast.hanging', sig: '(square | squares, options?) => TacticHandle', notes: 'An undefended piece teeters on embers.' },
+      { name: 'broadcast.overloaded', sig: '(defender, duties, options?) => OverloadedHandle', notes: 'Heated tethers to each duty; snap(duty) breaks one.' },
+      { name: 'broadcast.trapped', sig: '(square, options?) => TacticHandle', notes: 'The piece tries each exit; each is sealed with a brass stud.' },
+      { name: 'broadcast.matingNet', sig: '(kingSquare, options?) => MatingNetHandle', notes: 'Threads seal every flight square, a rope noose drops; cinch() pulls it tight.' },
+      { name: 'broadcast.backRank', sig: '(color, options?) => TacticHandle', notes: 'An ember crack runs along the back rank into the king.' },
+      { name: 'broadcast.autoTactics', sig: '(options?) => TacticHandle & { found }', notes: 'Detect pins, skewers, forks and hanging pieces and play the top ones.' },
+      { name: 'detectTactics', sig: '(fen | pieces, side?) => DetectedTactic[]', notes: 'Pure finder, exported from chessiro-canvas/broadcast.' },
+    ],
+  },
+  {
+    title: 'Broadcast: analysis',
+    rows: [
+      { name: 'broadcast.attackWeb', sig: "(squares | 'w' | 'b', options?) => AttackWebHandle", notes: 'Attack lines as taut gold threads; struck pieces get an ember rim light; optional x-ray.' },
+      { name: 'broadcast.heatmap', sig: "(values | 'control', options?) => HeatmapHandle", notes: 'Territory as warm sun and shade with a gold frontier. update() cross-fades.' },
+      { name: 'broadcast.threatPulse', sig: '(square, options?) => ThreatPulseHandle', notes: 'The piece drops like a weight and a wave ripples through the board.' },
+      { name: 'broadcast.pathTrail', sig: '(squares, options?) => PathTrailHandle', notes: 'A variation as an ember comet with smoke, scorch rings and numbered seals.' },
+      { name: 'broadcast.pawnStructure', sig: '(options?) => PawnStructureHandle', notes: 'Chains forged as gold links; isolated, doubled and passed pawns marked. report has the data.' },
+      { name: 'broadcast.weakSquares', sig: "(squares | 'w' | 'b', options?) => WeakSquaresHandle", notes: 'Holes crack and cave in. w / b finds them automatically.' },
+      { name: 'broadcast.outpost', sig: '(square, options?) => OutpostHandle', notes: 'The square rises as a gilt slab with its piece; struts to the supporting pawns.' },
+      { name: 'broadcast.hologram', sig: '(square, options?) => HologramHandle', notes: 'Museum showcase: a replica turns on a brass turntable in a glass vitrine.' },
+      { name: 'broadcast.clear', sig: '() => void', notes: 'Remove every broadcast overlay.' },
+    ],
+  },
+  {
+    title: 'Broadcast: CSS 3D stage',
+    rows: [
+      { name: 'camera.stage3d', sig: '(options?) => Promise', notes: 'Tilt into a tabletop shot; pieces stand up and face the camera.' },
+      { name: 'camera.flat / orbit / flip3d', sig: '(options?) => Promise', notes: 'Back to flat, swing around the board, or flip it over.' },
+      { name: 'broadcast.pillars', sig: '(squares, options?) => PillarsHandle', notes: 'Squares rise as stone columns with gold-leaf caps; pieces ride on top.' },
+      { name: 'broadcast.elevate', sig: '(square, options?) => ElevateHandle', notes: 'Levitate a piece with a growing ground shadow and a gold ring.' },
+      { name: 'broadcast.lower3d', sig: '(durationMs?) => Promise', notes: 'Lower every pillar and land every elevated piece.' },
+    ],
+  },
+  {
+    title: 'WebGL 3D board',
+    rows: [
+      { name: 'three.enter', sig: '(options?) => Promise<boolean>', notes: 'Opt-in: enable3d() from chessiro-canvas/3d (needs three). Crossfades the 2D board into a lit Staunton set, then cranes into perspective; false without WebGL.' },
+      { name: 'three.exit', sig: '(options?) => Promise', notes: 'Fly back overhead, return to the 2D board and release every GPU resource.' },
+      { name: 'three.move', sig: '(from, to, options?) => Promise', notes: "3D move: glide, lift, slam or meteor; capture topple, blast or fade. Doesn't commit the position." },
+      { name: 'three.view / orbit / focus', sig: '(options) => Promise', notes: 'Camera: set a shot, circle the board, or frame a square.' },
+      { name: 'three.shake / preload / reset', sig: '…', notes: 'Impact shake, warm the model cache, or drop back to 2D instantly.' },
+      { name: 'three.state / active', sig: "'flat' | 'loading' | 'entering' | '3d' | 'exiting'", notes: 'Current mode.' },
     ],
   },
 ];

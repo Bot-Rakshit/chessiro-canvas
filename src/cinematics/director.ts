@@ -3,6 +3,8 @@ import type {
   CinematicPlayback, CinematicStep, PlayCinematicOptions, SpotlightHandle,
 } from '../types';
 import type { CinematicLayerRef } from '../render/CinematicLayer';
+import type { BroadcastController, BroadcastHandle, BroadcastStep } from '../types';
+import { broadcastKit, warnNoBroadcastKit } from '../broadcast/kit';
 
 export interface DirectorContext {
   getLayer: () => CinematicLayerRef | null;
@@ -10,6 +12,10 @@ export interface DirectorContext {
   getCamera: () => CameraController;
   /** Returns the camera only if it was already created. */
   peekCamera: () => CameraController | null;
+  /** Broadcast toolkit (created lazily). */
+  getBroadcast?: () => BroadcastController;
+  /** Tear down broadcast overlays without creating the toolkit. */
+  clearBroadcast?: () => void;
 }
 
 /**
@@ -27,6 +33,7 @@ export function playCinematicScript(
   const cancelHooks = new Set<() => void>();
   const force = options?.force;
   let activeSpotlight: SpotlightHandle | null = null;
+  const broadcastHandles = new Set<BroadcastHandle>();
 
   const wait = (ms: number): Promise<void> => new Promise<void>((resolve) => {
     const hook = () => {
@@ -137,6 +144,19 @@ export function playCinematicScript(
         await step.fn();
         break;
       }
+      default: {
+        // Broadcast steps run through the opt-in toolkit (`enableBroadcast()`).
+        const kit = broadcastKit();
+        if (!kit) {
+          warnNoBroadcastKit(`playCinematic step '${(step as { type: string }).type}'`);
+          break;
+        }
+        const b = ctx.getBroadcast?.();
+        if (b) {
+          await kit.runStep(b, step as BroadcastStep, force, (h) => { broadcastHandles.add(h); });
+        }
+        break;
+      }
     }
   };
 
@@ -154,6 +174,9 @@ export function playCinematicScript(
     cancelHooks.clear();
     activeSpotlight?.clear();
     activeSpotlight = null;
+    for (const h of Array.from(broadcastHandles)) void h.clear(0);
+    broadcastHandles.clear();
+    ctx.clearBroadcast?.();
     ctx.getLayer()?.clearCinematics();
     ctx.peekCamera()?.reset();
   };

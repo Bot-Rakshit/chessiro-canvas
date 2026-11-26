@@ -3,11 +3,13 @@ import type {
   ChessiroCanvasProps, ChessiroCanvasRef, BoardTheme,
   AnimateMoveOptions, PulseSquareOptions, PieceTiltOptions, PromotionPiece, Square,
   CameraController, CameraDriftOptions, CameraShakeOptions, CameraTiltOptions, CameraZoomOptions,
+  CameraStage3dOptions, CameraFlatOptions, CameraOrbitOptions, CameraFlip3dOptions,
   CelebrateOptions, CinematicMoveOptions, CinematicPlayback, CinematicStep,
   PlayCinematicOptions, PopBadgeOptions, PopBannerOptions, SquareBurstOptions,
   PromotionBeamOptions, ImplodeOptions, CastleSwapOptions, SpotlightOptions,
   SpotlightHandle, LaserOptions, DrawArrowOptions,
-  CheckmateOptions, AnnotationOptions, AnnotationHandle,
+  CheckmateOptions, AnnotationOptions, AnnotationHandle, BroadcastController,
+  Board3DController, Move3DOptions,
 } from './types';
 import { INITIAL_FEN, readFen } from './utils/fen';
 import { screenPos2square } from './utils/coords';
@@ -26,6 +28,9 @@ import { TeachingLayer, type TeachingLayerRef } from './render/TeachingLayer';
 import { CinematicLayer, type CinematicLayerRef } from './render/CinematicLayer';
 import { createCameraController } from './cinematics/camera';
 import { playCinematicScript } from './cinematics/director';
+import type { BroadcastContext } from './broadcast/context';
+import { requireBroadcastKit } from './broadcast/kit';
+import { requireThreeKit, registerBoard3d, type Board3DInternal } from './three/kit';
 import { ArrowsLayer } from './render/Arrows';
 import { Notation } from './render/Notation';
 import { PromotionDialog } from './render/Promotion';
@@ -44,6 +49,7 @@ const DEFAULT_THEME: BoardTheme = {
 };
 
 const EMPTY_ARRAY: any[] = [];
+const EMPTY_BOARD_FEN = '8/8/8/8/8/8/8/8 w - - 0 1';
 const EMPTY_OBJECT: any = {};
 
 function hasActiveRadius(radius: string | number): boolean {
@@ -133,6 +139,16 @@ export const ChessiroCanvas = forwardRef<ChessiroCanvasRef, ChessiroCanvasProps>
     const cinematicRef = useRef<CinematicLayerRef>(null);
     const cameraControllerRef = useRef<CameraController | null>(null);
     const playbackRef = useRef<CinematicPlayback | null>(null);
+    const broadcastHostRef = useRef<HTMLDivElement>(null);
+    const broadcastUnderRef = useRef<HTMLDivElement>(null);
+    const broadcastHudRef = useRef<HTMLDivElement>(null);
+    const stageRef = useRef<HTMLDivElement>(null);
+    const broadcastRef = useRef<{ ctx: BroadcastContext; api: BroadcastController } | null>(null);
+    // WebGL 3D view (`ref.three`), created on first use by the opt-in add-on.
+    const threeRef = useRef<Board3DInternal | null>(null);
+    const containerRef = useRef<HTMLDivElement>(null);
+    const marginRef = useRef<HTMLDivElement>(null);
+    const frameRef = useRef<HTMLDivElement>(null);
     const { bounds, getFreshBounds } = useBoardSize(boardRef);
     const dropHintRef = useRef<DropHint | null>(null);
 
@@ -177,6 +193,12 @@ export const ChessiroCanvas = forwardRef<ChessiroCanvasRef, ChessiroCanvasProps>
       return () => {
         playbackRef.current?.cancel();
         playbackRef.current = null;
+        // Stop broadcast loops (heartbeats, orbits, idle shimmers) and the 3D
+        // stage so nothing keeps animating detached nodes after unmount.
+        broadcastRef.current?.api.clear();
+        cameraControllerRef.current?.reset();
+        threeRef.current?.dispose();
+        threeRef.current = null;
       };
     }, []);
 
@@ -292,6 +314,65 @@ export const ChessiroCanvas = forwardRef<ChessiroCanvasRef, ChessiroCanvasProps>
       return piecesLayerRef.current?.getPieceElement(square) ?? null;
     }, []);
 
+    // Lazy: the broadcast toolkit (and its effect scope) only exists after the
+    // first broadcast call, so idle boards pay nothing. Its code ships in the
+    // opt-in `chessiro-canvas/broadcast` entry (`enableBroadcast()`).
+    const getBroadcast = useCallback((): BroadcastController => {
+      if (!broadcastRef.current) {
+        const kit = requireBroadcastKit('ref.broadcast');
+        const ctx: BroadcastContext = {
+          host: () => broadcastHostRef.current,
+          underlay: () => broadcastUnderRef.current,
+          hud: () => broadcastHudRef.current,
+          root: () => boardRef.current,
+          stage: () => stageRef.current,
+          asWhite: () => orientationRef.current === 'white',
+          pieces: () => boardStateRef.current.pieces,
+          pieceEl: getPieceElement,
+          size: () => ({
+            width: boardRef.current?.offsetWidth ?? 0,
+            height: boardRef.current?.offsetHeight ?? 0,
+          }),
+          reduced: (force?: boolean) => prefersReducedMotion() && !force,
+          scope: kit.createScope(),
+        };
+        broadcastRef.current = { ctx, api: kit.createController(ctx) };
+      }
+      return broadcastRef.current.api;
+    }, [getPieceElement]);
+
+    // Latest render values the 3D view reads when it rasterises the board.
+    const frameInfoRef = useRef({ theme, marginPx: 0, radiusPx: 0 });
+    frameInfoRef.current = {
+      theme,
+      marginPx: showMargin ? marginThickness : 0,
+      radiusPx: showMargin
+        ? (typeof marginRadius === 'number' ? marginRadius : Number.parseFloat(marginRadius) || 0)
+        : (typeof boardRadius === 'number' ? boardRadius : Number.parseFloat(boardRadius) || 0),
+    };
+
+    // Lazy: the WebGL view only exists after the first `ref.three` read, and
+    // its code (and three.js) ships in the opt-in `chessiro-canvas/3d` entry.
+    const getThree = useCallback((): Board3DInternal => {
+      if (!threeRef.current) {
+        const kit = requireThreeKit('ref.three');
+        threeRef.current = kit.createController({
+          container: () => containerRef.current,
+          board: () => boardRef.current,
+          boardLayers: () => [marginRef.current, frameRef.current].filter((el): el is HTMLDivElement => !!el),
+          pieces: () => boardStateRef.current.pieces,
+          asWhite: () => boardStateRef.current.asWhite,
+          theme: () => ({ ...DEFAULT_THEME, ...frameInfoRef.current.theme }),
+          marginPx: () => frameInfoRef.current.marginPx,
+          radiusPx: () => frameInfoRef.current.radiusPx,
+          boardSvg: (size: number) => renderBoardSvg({ ...snapshotRef.current(), position: EMPTY_BOARD_FEN, size }),
+          reducedMotion: prefersReducedMotion,
+          resetCssCamera: () => cameraControllerRef.current?.reset(),
+        });
+      }
+      return threeRef.current;
+    }, []);
+
     const handleDeselect = useCallback(() => {
       interaction.clearSelection();
       onDeselect?.();
@@ -341,6 +422,29 @@ export const ChessiroCanvas = forwardRef<ChessiroCanvasRef, ChessiroCanvasProps>
       };
     });
 
+    // The 3D view follows every commit (position, theme, highlights); it
+    // no-ops unless it is showing.
+    useLayoutEffect(() => {
+      threeRef.current?.sync();
+    });
+    useLayoutEffect(() => {
+      const root = boardRef.current;
+      if (!root) return undefined;
+      return registerBoard3d(root, () => {
+        try { return getThree(); } catch { return null; }
+      });
+    }, [getThree]);
+
+    // While the WebGL view is up, cinematic moves (ref + scripts) play in 3D.
+    const getCinematicLayer = useCallback((): CinematicLayerRef | null => {
+      const layer = cinematicRef.current;
+      const three = threeRef.current;
+      if (!layer || !three?.active) return layer;
+      const routed: CinematicLayerRef = Object.create(layer);
+      routed.cinematicMove = (from, to, options) => three.move(from, to, toMove3d(options));
+      return routed;
+    }, []);
+
     useImperativeHandle(ref, () => ({
       getSquareRect(square: string) {
         const fresh = getFreshBounds();
@@ -381,7 +485,7 @@ export const ChessiroCanvas = forwardRef<ChessiroCanvasRef, ChessiroCanvasProps>
         teachingRef.current?.clearEffects();
       },
       cinematicMove(from: Square, to: Square, options?: CinematicMoveOptions) {
-        return cinematicRef.current?.cinematicMove(from, to, options) ?? Promise.resolve();
+        return getCinematicLayer()?.cinematicMove(from, to, options) ?? Promise.resolve();
       },
       squareBurst(square: Square, options?: SquareBurstOptions) {
         return cinematicRef.current?.squareBurst(square, options) ?? Promise.resolve();
@@ -426,15 +530,19 @@ export const ChessiroCanvas = forwardRef<ChessiroCanvasRef, ChessiroCanvasProps>
         playbackRef.current?.cancel();
         playbackRef.current = null;
         cinematicRef.current?.clearCinematics();
+        broadcastRef.current?.api.clear();
         cameraControllerRef.current?.reset();
+        threeRef.current?.reset();
       },
       playCinematic(steps: CinematicStep[], options?: PlayCinematicOptions) {
         playbackRef.current?.cancel();
         const playback = playCinematicScript(
           {
-            getLayer: () => cinematicRef.current,
+            getLayer: getCinematicLayer,
             getCamera: getCameraController,
             peekCamera: () => cameraControllerRef.current,
+            getBroadcast,
+            clearBroadcast: () => broadcastRef.current?.api.clear(),
           },
           steps,
           options,
@@ -461,9 +569,19 @@ export const ChessiroCanvas = forwardRef<ChessiroCanvasRef, ChessiroCanvasProps>
         tilt: (options?: CameraTiltOptions) => getCameraController().tilt(options),
         shake: (options?: CameraShakeOptions) => getCameraController().shake(options),
         drift: (options?: CameraDriftOptions) => getCameraController().drift(options),
+        stage3d: (options?: CameraStage3dOptions) => getCameraController().stage3d(options),
+        flat: (options?: CameraFlatOptions) => getCameraController().flat(options),
+        orbit: (options?: CameraOrbitOptions) => getCameraController().orbit(options),
+        flip3d: (options?: CameraFlip3dOptions) => getCameraController().flip3d(options),
         reset: () => cameraControllerRef.current?.reset(),
       },
-    }), [orientation, getFreshBounds, getFreshDomRect, getCameraController, pieceSet?.path]);
+      get broadcast() {
+        return getBroadcast();
+      },
+      get three(): Board3DController {
+        return getThree();
+      },
+    }), [orientation, getFreshBounds, getFreshDomRect, getCameraController, getBroadcast, getThree, getCinematicLayer, pieceSet?.path]);
 
     const hasValidSize = bounds && bounds.width > 0;
     const boardWidth = bounds?.width ?? 0;
@@ -479,6 +597,7 @@ export const ChessiroCanvas = forwardRef<ChessiroCanvasRef, ChessiroCanvasProps>
 
     return (
       <div
+        ref={containerRef}
         className={className}
         style={{
           position: 'relative',
@@ -489,6 +608,8 @@ export const ChessiroCanvas = forwardRef<ChessiroCanvasRef, ChessiroCanvasProps>
         {/* Margin frame */}
         {marginPx > 0 && (
           <div
+            ref={marginRef}
+            data-cc-margin=""
             style={{
               position: 'absolute',
               inset: 0,
@@ -499,6 +620,7 @@ export const ChessiroCanvas = forwardRef<ChessiroCanvasRef, ChessiroCanvasProps>
           />
         )}
         <div
+          ref={frameRef}
           style={{
             position: 'relative',
             padding: marginPx,
@@ -521,6 +643,8 @@ export const ChessiroCanvas = forwardRef<ChessiroCanvasRef, ChessiroCanvasProps>
             onTouchStart={interaction.handlePointerDown as any}
           >
             <div
+              ref={stageRef}
+              data-cc-stage=""
               style={{
                 position: 'absolute',
                 inset: 0,
@@ -543,6 +667,13 @@ export const ChessiroCanvas = forwardRef<ChessiroCanvasRef, ChessiroCanvasProps>
                 highlightedSquares={highlightedSquares}
                 squareVisuals={squareVisuals}
                 check={check}
+              />
+
+              {/* Broadcast tactical plane: above squares, below pieces. */}
+              <div
+                ref={broadcastUnderRef}
+                data-broadcast-underlay=""
+                style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 1 }}
               />
 
               {ghostPieces.length > 0 && (
@@ -592,6 +723,14 @@ export const ChessiroCanvas = forwardRef<ChessiroCanvasRef, ChessiroCanvasProps>
                 flipPieces={flipPieces}
                 getPieceElement={getPieceElement}
                 onImpactShake={handleImpactShake}
+              />
+
+              {/* Broadcast overlay host: React renders it empty and never
+                  reconciles children, so effects append nodes imperatively. */}
+              <div
+                ref={broadcastHostRef}
+                data-broadcast-host=""
+                style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 12 }}
               />
 
               {hasValidSize && (
@@ -653,6 +792,14 @@ export const ChessiroCanvas = forwardRef<ChessiroCanvasRef, ChessiroCanvasProps>
           </div>
         </div>
 
+        {/* Broadcast screen plane: screen-space, outside the camera transform,
+            so overlays placed here stay put while the board zooms or tilts. */}
+        <div
+          ref={broadcastHudRef}
+          data-broadcast-hud=""
+          style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 30, containerType: 'size' }}
+        />
+
         {interaction.drag && (
           <DragGhost
             ref={interaction.dragGhostRef}
@@ -671,3 +818,24 @@ export const ChessiroCanvas = forwardRef<ChessiroCanvasRef, ChessiroCanvasProps>
     );
   },
 );
+
+/** Map a 2D cinematic move onto the closest 3D choreography. */
+function toMove3d(options?: CinematicMoveOptions): Move3DOptions {
+  const style = options?.style;
+  const effect = options?.captureEffect;
+  return {
+    style: style === 'slam' || style === 'meteor' ? style
+      : style === 'thunder' ? 'slam'
+        : style === 'smooth' || style === 'quiet' || style === 'ram' ? 'glide'
+          : 'lift',
+    spins: style === 'brilliant' ? 1 : undefined,
+    capture: effect === 'dissolve' ? 'fade'
+      : effect === 'blast' || effect === 'shatter' ? 'blast'
+        : effect === 'topple' || effect === 'knockback' ? 'topple'
+          : undefined,
+    durationMs: options?.durationMs,
+    shake: options?.impactShake === undefined ? undefined : !!options.impactShake,
+    onImpact: options?.onImpact,
+    force: options?.force,
+  };
+}

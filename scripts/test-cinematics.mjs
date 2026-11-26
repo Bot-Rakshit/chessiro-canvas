@@ -96,7 +96,7 @@ define('Image', dom.window.Image);
 const React = (await import('react')).default;
 const { createRoot } = await import('react-dom/client');
 const { flushSync } = await import('react-dom');
-const { ChessiroCanvas } = await import('../dist/index.js');
+const { ChessiroCanvas } = await import(process.env.CC_DIST ?? '../dist/index.js');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let failures = 0;
@@ -763,6 +763,145 @@ assert(
 await withTimeout(rmNote.clear(0), 500, 'reduced-motion annotation cleared');
 await sleep(60);
 reducedMotion = false;
+
+console.log('\n-- path styles: quiet, sacrifice, charge, rookLift, thunder, ram --');
+const PATH_FEN = 'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R';
+flushSync(() => root.render(React.createElement(ChessiroCanvas, {
+  ref, position: PATH_FEN, interactive: false, showAnimations: false,
+})));
+await sleep(60);
+const pathBaseline = countNodes();
+const heroApproach = (from) => animationLog.filter(
+  (r) => r.target.hasAttribute?.('data-cine-hero') && r.keyframes[0]?.transform === from,
+);
+const offsetsSorted = (kf) => kf.every((k, i) => k.offset >= 0 && k.offset <= 1 && (i === 0 || k.offset >= kf[i - 1].offset));
+const overlayHas = (sel) => !!container.querySelector(`[data-cine-overlay] ${sel}`);
+
+const pathCases = [
+  // [style, from, to, selector expected after impact, label]
+  ['quiet', 'f1', 'c4', '[data-decor-ring]', 'whisper ring'],
+  ['sacrifice', 'f1', 'f7', '[data-cine-victim]', 'dissolving victim'],
+  ['charge', 'f3', 'e5', '[data-cine-victim]', 'toppling victim'],
+  ['rookLift', 'h1', 'h7', '[data-cine-dust="ring"]', 'landing dust'],
+  ['thunder', 'd1', 'd7', '[data-cine-shard]', 'shatter shards'],
+  ['ram', 'a1', 'a7', '[data-cine-dust="wake"]', 'dust wake'],
+];
+for (const [style, from, to, sel, what] of pathCases) {
+  const logStart = animationLog.length;
+  let impacts = 0;
+  const p = ref.current.cinematicMove(from, to, {
+    style, durationMs: 400, force: true, onImpact: () => { impacts += 1; },
+  });
+  await sleep(40);
+  assert(hiddenPieceCount() === 1, `${style}: origin hidden in flight`);
+  if (style === 'sacrifice') assert(overlayHas('[data-decor-veil]'), 'sacrifice: veil + light shaft mounted before impact');
+  if (style === 'quiet') assert(overlayHas('[data-cine-glint]'), 'quiet: glint layer mounted on the piece');
+  await sleep(400);
+  assert(impacts === 1, `${style}: onImpact fired once`);
+  assert(overlayHas(sel), `${style}: ${what} mounted at impact`);
+  const capture = style !== 'quiet';
+  assert(hiddenPieceCount() === (capture ? 2 : 1), `${style}: ${capture ? 'victim hidden at impact' : 'nothing else hidden'}`);
+  if (style === 'thunder') {
+    assert(container.querySelectorAll('[data-cine-shard]').length === 7, 'thunder: victim breaks into 7 shards');
+    assert(overlayHas('[data-decor-cracks]'), 'thunder: crater cracks mounted');
+  }
+  const hero = animationLog.slice(logStart).filter((r) => r.target.hasAttribute?.('data-cine-hero'));
+  assert(hero.length > 0 && hero.every((r) => offsetsSorted(r.keyframes)), `${style}: keyframe offsets sorted`);
+  await withTimeout(p, 5000, `${style}: resolved after its landing effects`);
+  await sleep(160);
+  assert(countNodes() === pathBaseline, `${style}: overlay fully unmounted`);
+  assert(hiddenPieceCount() === 0, `${style}: origin and victim restored`);
+}
+{
+  // f3 = (5,5), e5 = (4,3): the long leg runs up the file first, so the
+  // knight strikes f5 halfway through the approach.
+  const kf = heroApproach('translate(500%, 500%)').find((r) => r.keyframes.some((k) => k.offset === 0.5))?.keyframes ?? [];
+  assert(kf.some((k) => k.offset === 0.5 && k.transform === 'translate(500%, 300%)'), 'charge: hops via the f5 corner of the L');
+  assert(kf[kf.length - 1]?.transform === 'translate(400%, 300%)', 'charge: approach ends on the destination');
+  const th = heroApproach('translate(300%, 700%)').pop()?.keyframes ?? [];
+  assert(th.some((k) => k.opacity === 0) && th[th.length - 1]?.opacity === 1, 'thunder: vanishes, then strikes fully opaque');
+  assert(th.some((k) => String(k.filter).includes('blur(')), 'thunder: defocused while near the lens');
+}
+
+console.log('\n-- capture effects on an arc style + captureSquare (en passant) --');
+for (const effect of ['shatter', 'topple', 'knockback', 'dissolve']) {
+  const p = ref.current.cinematicMove('f3', 'e5', { style: 'slam', captureEffect: effect, durationMs: 300, force: true });
+  await sleep(300);
+  const sel = effect === 'shatter' ? '[data-cine-shard]' : '[data-cine-victim]';
+  assert(overlayHas(sel), `slam + ${effect}: capture effect mounted`);
+  await withTimeout(p, 4000, `slam + ${effect}: resolved`);
+  await sleep(160);
+  assert(countNodes() === pathBaseline && hiddenPieceCount() === 0, `slam + ${effect}: cleaned up`);
+}
+flushSync(() => root.render(React.createElement(ChessiroCanvas, {
+  ref, position: '4k3/8/8/3pP3/8/8/8/4K3', interactive: false, showAnimations: false,
+})));
+await sleep(60);
+{
+  const epBase = countNodes();
+  const p = ref.current.cinematicMove('e5', 'd6', {
+    style: 'smooth', captureSquare: 'd5', captureEffect: 'topple', durationMs: 300, force: true,
+  });
+  await sleep(320);
+  assert(hiddenPieceCount() === 2, 'en passant: the d5 pawn (not d6) is hidden at impact');
+  assert(overlayHas('[data-cine-victim]'), 'en passant: topple plays on d5');
+  await withTimeout(p, 4000, 'en passant move resolved');
+  await sleep(160);
+  assert(countNodes() === epBase && hiddenPieceCount() === 0, 'en passant: cleaned up');
+}
+
+console.log('\n-- castleSwap vault (king glides, rook vaults, same touchdown frame) --');
+flushSync(() => root.render(React.createElement(ChessiroCanvas, {
+  ref, position: 'r3k2r/8/8/8/8/8/8/R3K2R', interactive: false, showAnimations: false,
+})));
+await sleep(60);
+{
+  const base = countNodes();
+  const logStart = animationLog.length;
+  const p = ref.current.castleSwap('e1', 'g1', 'h1', 'f1', { style: 'vault', durationMs: 500, force: true });
+  await sleep(40);
+  assert(hiddenPieceCount() === 2, 'vault: king and rook both hidden in flight');
+  const approaches = animationLog.slice(logStart).filter(
+    (r) => r.target.hasAttribute?.('data-cine-hero') && r.keyframes[0]?.offset === 0 && 'opacity' in r.keyframes[0],
+  );
+  assert(
+    approaches.length === 2 && Math.abs(approaches[0].options.duration - approaches[1].options.duration) <= 1,
+    `vault: king and rook touch down together (${approaches.map((a) => a.options.duration).join(' / ')}ms)`,
+  );
+  await withTimeout(p, 5000, 'vault castleSwap resolved');
+  await sleep(160);
+  assert(countNodes() === base && hiddenPieceCount() === 0, 'vault: cleaned up');
+}
+
+console.log('\n-- path styles under reduced motion + clear mid-flight --');
+reducedMotion = true;
+{
+  const base = countNodes();
+  const logStart = animationLog.length;
+  const p = ref.current.cinematicMove('a1', 'a8', { style: 'thunder', durationMs: 200 });
+  await withTimeout(p, 2000, 'reduced-motion thunder resolved');
+  assert(
+    !animationLog.slice(logStart).some((r) => r.target.closest?.('[data-cine-dust], [data-cine-shard]')),
+    'reduced-motion thunder: plain glide, no debris or shatter',
+  );
+  await sleep(160);
+  assert(countNodes() === base && hiddenPieceCount() === 0, 'reduced-motion thunder: cleaned up');
+}
+reducedMotion = false;
+{
+  const base = countNodes();
+  const p = ref.current.cinematicMove('a1', 'a8', { style: 'sacrifice', durationMs: 4000, force: true });
+  await sleep(1200);
+  assert(overlayHas('[data-decor-veil]'), 'sacrifice veil mounted mid-flight');
+  ref.current.clearCinematics();
+  await withTimeout(p, 500, 'clearCinematics resolved the sacrifice');
+  await sleep(120);
+  assert(countNodes() === base && hiddenPieceCount() === 0, 'clearCinematics removed veil, shaft and embers');
+}
+flushSync(() => root.render(React.createElement(ChessiroCanvas, {
+  ref, interactive: false, showAnimations: false,
+})));
+await sleep(60);
 
 console.log('\n-- unmount safety --');
 const pendingAtUnmount = ref.current.cinematicMove('e2', 'e4', { durationMs: 5000, force: true });

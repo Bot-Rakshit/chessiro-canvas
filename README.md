@@ -67,6 +67,7 @@ package purely for the board.
   - [Overlays and badges](#overlays-and-badges)
   - [Teaching mode: drills, ghosts, and demos](#teaching-mode-drills-ghosts-and-demos)
   - [Cinematics: choreographed replays](#cinematics-choreographed-replays)
+  - [Broadcast toolkit and 3D board](#broadcast-toolkit-and-3d-board)
 - [API reference](#api-reference)
   - [`<ChessiroCanvas />` props](#chessirocanvas-props)
   - [Imperative API (`ref`)](#imperative-api-ref)
@@ -876,6 +877,7 @@ const board = useRef<ChessiroCanvasRef>(null);
 // A queen sacrifice, with a '!!' badge and a shake on impact
 await board.current?.cinematicMove('d1', 'h5', {
   style: 'brilliant',            // 'brilliant' | 'great' | 'smooth' | 'slam' | 'meteor'
+                                 // | 'quiet' | 'sacrifice' | 'charge' | 'rookLift' | 'thunder' | 'ram'
   badge: '!!',
   trail: 4,
   impactShake: true,
@@ -944,6 +946,44 @@ await playback.finished;   // or playback.cancel() to stop early
 Every cinematic respects `prefers-reduced-motion` and degrades to a plain move
 unless you pass `force: true`. `clearCinematics()` cancels the running script, restores
 hidden pieces, unmounts overlay nodes, and resets the camera.
+
+### Broadcast toolkit and 3D board
+
+Two opt-in entries for streamed and televised chess. Boards that don't
+import them don't ship them.
+
+```tsx
+import { enableBroadcast } from 'chessiro-canvas/broadcast'; // no dependencies
+import { enable3d } from 'chessiro-canvas/3d';               // needs `three` (optional peer)
+enableBroadcast();
+enable3d();
+
+const b = boardRef.current!;
+b.broadcast.zone(['f7', 'g7', 'h7', 'g8']);                         // gold-leaf inlay
+b.broadcast.pin('b5', 'c6', 'e8');                                  // gold wire, nailed
+b.broadcast.heatmap('control');                                     // territory as light
+if (await b.three.enter()) {                                        // 2D → 3D Staunton board
+  await b.three.move('b3', 'f7', { style: 'meteor' });
+  await b.three.exit();
+}
+```
+
+- **Zones:** `zone`, `lockOn`, `corridor`, `candidates`, `velvetStage`,
+  `coinDrop`, `cordon`.
+- **Tactics:** `pin`, `skewer`, `xray`, `fork`, `doubleCheck`,
+  `discoveredAttack`, `hanging`, `overloaded`, `trapped`, `matingNet`,
+  `backRank`, `autoTactics`, plus a pure `detectTactics`.
+- **Analysis:** `attackWeb`, `heatmap`, `threatPulse`, `pathTrail`,
+  `pawnStructure`, `weakSquares`, `outpost`, `hologram`.
+- **CSS 3D stage:** `camera.stage3d`, `pillars`, `elevate`.
+- **WebGL board (`ref.three`):** `enter`, `exit`, `move`, `orbit`, `focus`,
+  `view`.
+
+Every effect is also a `playCinematic` step, and `clearCinematics()` clears it
+all. The Staunton model is CC0 (Poly Haven).
+
+See [docs/BROADCAST.md](docs/BROADCAST.md) for every signature, the art
+direction, bundle sizes and known limitations.
 
 ## API reference
 

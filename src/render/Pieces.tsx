@@ -183,6 +183,7 @@ const PieceNode = memo(function PieceNode({
   return (
     <div
       ref={setRef}
+      data-cc-piece=""
       style={{
         position: 'absolute',
         width: '12.5%',
@@ -194,6 +195,7 @@ const PieceNode = memo(function PieceNode({
       }}
     >
       <div
+        data-cc-glyph=""
         style={{
           transition: 'transform 0.15s ease-out',
           transform: innerTransform,
@@ -521,7 +523,7 @@ export const PiecesLayer = memo(forwardRef<PiecesLayerRef, PiecesLayerProps>(fun
   }
 
   return (
-    <div ref={containerRef} style={{ position: 'absolute', inset: 0, pointerEvents: 'none', overflow: 'hidden' }}>
+    <div ref={containerRef} data-cc-pieces="" style={{ position: 'absolute', inset: 0, pointerEvents: 'none', overflow: 'hidden' }}>
       {fadings.map((f) => {
         const [col, row] = squareColRow(f.square, asWhite);
         return (
@@ -542,7 +544,7 @@ export const PiecesLayer = memo(forwardRef<PiecesLayerRef, PiecesLayerProps>(fun
               pointerEvents: 'none',
             }}
           >
-            <div style={{ transform: pieceRotation, width: '100%', height: '100%' }}>
+            <div data-cc-glyph="" style={{ transform: pieceRotation, width: '100%', height: '100%' }}>
               <PieceGlyph
                 pieceKey={`${f.piece.color}${f.piece.role.toUpperCase()}`}
                 pieceSet={pieceSet}

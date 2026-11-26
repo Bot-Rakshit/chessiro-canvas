@@ -1,0 +1,15 @@
+staunton.glb — Staunton chess pieces for chessiro-canvas/3d
+
+Source: "Chess Set" by Riley Queen
+        https://polyhaven.com/a/chess_set
+Licence: CC0 1.0 Universal (public domain dedication)
+         https://creativecommons.org/publicdomain/zero/1.0/
+
+Poly Haven assets are CC0: free for any use, commercial included, no
+attribution required. We credit the author anyway — thank you, Riley Queen
+and Poly Haven.
+
+Modifications (scripts/build-3d-assets.mjs): board and duplicate pieces
+removed; one geometry per piece type shared by both colours; rescaled so a
+board square is 1 unit with origins at the base centre; textures resized to
+1024px WebP; geometry compressed with meshopt.

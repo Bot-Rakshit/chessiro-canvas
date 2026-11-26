@@ -3,6 +3,10 @@ import type {
   CameraTiltOptions, CameraZoomOptions, Square,
 } from '../types';
 import { canAnimate, prefersReducedMotion, waitForAnimation } from './motion';
+import type { Camera3DMethods } from './stage3d';
+import { broadcastKit, warnNoBroadcastKit } from '../broadcast/kit';
+// A constant only: the 3D engine itself stays in the opt-in broadcast entry.
+import { EASE_CRANE } from '../broadcast/style';
 
 const DEFAULT_ZOOM_SCALE = 1.6;
 const DEFAULT_ZOOM_DURATION_MS = 600;
@@ -80,10 +84,55 @@ export function createCameraController(
 
   const skip = (force?: boolean): boolean => prefersReducedMotion() && !force;
 
+  // True-3D stage (lazy: nothing exists until a 3D method is called). The
+  // engine ships with the broadcast toolkit (`enableBroadcast()`).
+  let cam3dInst: Camera3DMethods | null = null;
+  const cam3d = (feature: string): Camera3DMethods | null => {
+    if (cam3dInst) return cam3dInst;
+    const kit = broadcastKit();
+    if (!kit) {
+      warnNoBroadcastKit(`camera.${feature}()`);
+      return null;
+    }
+    cam3dInst = kit.createCamera3d(getRoot);
+    return cam3dInst;
+  };
+  const peek = () => broadcastKit()?.peekStage3d(getRoot()) ?? null;
+  /** The 3D engine when the board is on the stage (not just mid-flip). */
+  const staged = () => {
+    const e = peek();
+    return e && e.active && !e.temporary ? e : null;
+  };
+  /** Drop any 2D camera state before the 3D rig takes over the transform. */
+  const release2d = (): void => {
+    for (const anim of Array.from(active)) anim.cancel();
+    active.clear();
+    state.scale = 1;
+    state.rotateX = 0;
+    state.rotateY = 0;
+    const root = getRoot();
+    if (root) root.style.transformOrigin = '';
+  };
+
   return {
     zoomTo(square: Square, options?: CameraZoomOptions): Promise<void> {
       const root = getRoot();
       if (!root || !isValidSquare(square) || skip(options?.force)) return Promise.resolve();
+      const e = staged();
+      if (e) {
+        // Frame the square in 3D: pan it to the pivot, then push in.
+        const [col, row] = squareColRow(square, getAsWhite());
+        const px = e.size() / 8;
+        return e.tween(
+          {
+            panx: -((col + 0.5) * px - 4 * px),
+            pany: -((row + 0.5) * px - 4 * px),
+            zoom: e.stageZoom * (options?.scale ?? DEFAULT_ZOOM_SCALE),
+          },
+          options?.durationMs ?? 900,
+          options?.easing ?? EASE_CRANE,
+        );
+      }
       const [col, row] = squareColRow(square, getAsWhite());
       root.style.transformOrigin = `${(col + 0.5) * 12.5}% ${(row + 0.5) * 12.5}%`;
       state.scale = options?.scale ?? DEFAULT_ZOOM_SCALE;
@@ -98,6 +147,14 @@ export function createCameraController(
     zoomOut(options?: CameraZoomOptions): Promise<void> {
       const root = getRoot();
       if (!root || skip(options?.force)) return Promise.resolve();
+      const e = staged();
+      if (e) {
+        return e.tween(
+          { panx: 0, pany: 0, zoom: e.stageZoom },
+          options?.durationMs ?? 900,
+          options?.easing ?? EASE_CRANE,
+        );
+      }
       state.scale = 1;
       return animateTo(
         root,
@@ -110,6 +167,14 @@ export function createCameraController(
     tilt(options?: CameraTiltOptions): Promise<void> {
       const root = getRoot();
       if (!root || skip(options?.force)) return Promise.resolve();
+      const e = staged();
+      if (e) {
+        return e.tween(
+          { pitch: Math.max(0, Math.min(85, options?.rotateX ?? e.state.pitch)) },
+          options?.durationMs ?? 900,
+          options?.easing ?? EASE_CRANE,
+        );
+      }
       state.rotateX = options?.rotateX ?? DEFAULT_TILT_DEG;
       state.rotateY = options?.rotateY ?? 0;
       return animateTo(
@@ -149,6 +214,22 @@ export function createCameraController(
     drift(options?: CameraDriftOptions): { stop: () => void } {
       const root = getRoot();
       if (!root || !canAnimate(root) || skip(options?.force)) return { stop: () => {} };
+      const e = staged();
+      if (e) {
+        // Staged: a slow handheld sway around the table instead of a 2D pan.
+        const amp = Math.max(1, ((options?.scale ?? DEFAULT_DRIFT_SCALE) - 1) * 100);
+        const base = e.sample().yaw;
+        void e.tween({ yaw: base + amp }, Math.max(500, options?.durationMs ?? DEFAULT_DRIFT_DURATION_MS), 'ease-in-out', {
+          from: { yaw: base },
+          iterations: Infinity,
+          direction: 'alternate',
+        });
+        return {
+          stop: () => {
+            if (peek() === e && e.active) e.stop(['yaw']);
+          },
+        };
+      }
       const scale = options?.scale ?? DEFAULT_DRIFT_SCALE;
       const durationMs = options?.durationMs ?? DEFAULT_DRIFT_DURATION_MS;
       const base = composeTransform();
@@ -172,7 +253,35 @@ export function createCameraController(
       };
     },
 
+    stage3d(options) {
+      const c = cam3d('stage3d');
+      if (!c) return Promise.resolve();
+      release2d();
+      return c.stage3d(options);
+    },
+
+    flat(options) {
+      // Nothing to flatten if the 3D engine was never loaded.
+      if (!peek()) return Promise.resolve();
+      return cam3d('flat')?.flat(options) ?? Promise.resolve();
+    },
+
+    orbit(options) {
+      const c = cam3d('orbit');
+      if (!c) return Promise.resolve();
+      if (!staged()) release2d();
+      return c.orbit(options);
+    },
+
+    flip3d(options) {
+      const c = cam3d('flip3d');
+      if (!c) return Promise.resolve();
+      if (!staged()) release2d();
+      return c.flip3d(options);
+    },
+
     reset(): void {
+      peek()?.reset();
       for (const anim of Array.from(active)) anim.cancel();
       active.clear();
       state.scale = 1;

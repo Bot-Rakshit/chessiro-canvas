@@ -28,6 +28,7 @@ import {
   TeachingStudio,
 } from './studios';
 import { MotionStudio } from './motion';
+import { BroadcastStudio } from './broadcast/Studio';
 import { C, Choice, CodeBlock, Panel, Plate, Toggle, Workbench, cn } from './ui';
 
 const REPO = 'https://github.com/Bot-Rakshit/chessiro-canvas';
@@ -426,10 +427,26 @@ export function App() {
               <CinematicStudio theme={theme} />
             </Section>
 
+            {/* ── Broadcast ── */}
+            <Section
+              id="broadcast"
+              index={9}
+              title="Broadcast"
+              lede={
+                <>
+                  Graphics for streamed and televised coverage: HUD zones that lock onto squares,
+                  analysis overlays, lower thirds, eval swings and a true 3D stage. Every effect is
+                  scriptable with <code>playCinematic</code> and torn down by <code>clearCinematics</code>.
+                </>
+              }
+            >
+              <BroadcastStudio theme={theme} />
+            </Section>
+
             {/* ── Styling ── */}
             <Section
               id="styling"
-              index={9}
+              index={10}
               title="Styling"
               lede="Every layer the board draws is themable from props. Nothing needs a fork or a stylesheet override."
             >
@@ -453,7 +470,7 @@ export function App() {
             {/* ── API ── */}
             <Section
               id="api"
-              index={10}
+              index={11}
               title="API reference"
               lede={
                 <>
@@ -536,7 +553,7 @@ export function App() {
             {/* ── Engines ── */}
             <Section
               id="engines"
-              index={11}
+              index={12}
               title="Engines"
               lede="Bring your own rules. Both popular options drop in cleanly."
             >

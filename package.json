@@ -1,7 +1,7 @@
 {
   "name": "chessiro-canvas",
-  "version": "0.1.49",
-  "description": "Fast, lightweight React chessboard component in TypeScript. Zero dependencies, controlled FEN API, drag & drop, arrows, premoves, promotion, theming \u2014 works with chess.js and chessops.",
+  "version": "0.2.0",
+  "description": "Fast, lightweight React chessboard component in TypeScript. Zero dependencies, controlled FEN API, drag & drop, arrows, premoves, promotion, theming — works with chess.js and chessops.",
   "type": "module",
   "sideEffects": false,
   "main": "dist/index.js",
@@ -15,6 +15,14 @@
     "./core": {
       "types": "./dist/core.d.ts",
       "import": "./dist/core.js"
+    },
+    "./broadcast": {
+      "types": "./dist/broadcast.d.ts",
+      "import": "./dist/broadcast.js"
+    },
+    "./3d": {
+      "types": "./dist/three/index.d.ts",
+      "import": "./dist/three/index.js"
     },
     "./assets/*": "./assets/*"
   },
@@ -30,7 +38,8 @@
     "docs:dev": "npm --prefix demo run dev",
     "docs:build": "npm --prefix demo run build",
     "docs:preview": "npm --prefix demo run preview",
-    "test": "npm run build && node scripts/test-premove.mjs && node scripts/test-cinematics.mjs && node scripts/test-motion.mjs",
+    "test": "npm run build && node scripts/test-premove.mjs && node scripts/test-cinematics.mjs && node scripts/test-motion.mjs && npm run test:broadcast",
+    "test:broadcast": "node scripts/test-broadcast-optin.mjs && node scripts/test-broadcast-zones.mjs && node scripts/test-broadcast-analysis.mjs && node scripts/test-broadcast-3d.mjs && node scripts/test-broadcast-fx.mjs && node scripts/test-broadcast-tactics.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src/",
     "clean": "rm -rf dist",
@@ -45,16 +54,24 @@
   },
   "peerDependencies": {
     "react": ">=18.0.0",
-    "react-dom": ">=18.0.0"
+    "react-dom": ">=18.0.0",
+    "three": ">=0.160.0"
+  },
+  "peerDependenciesMeta": {
+    "three": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
+    "@types/three": "^0.187.0",
     "jsdom": "^28.1.0",
     "playwright": "^1.58.2",
     "react": "^19.0.0",
     "react-chessboard": "^5.10.0",
     "react-dom": "^19.0.0",
+    "three": "^0.187.0",
     "tsup": "^8.0.0",
     "typescript": "^5.0.0"
   },

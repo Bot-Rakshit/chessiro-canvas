@@ -8,7 +8,9 @@ import {
   type ArrowHeadShape,
   type ArrowVisuals,
   type BoardTheme,
+  type CaptureEffect,
   type ChessiroCanvasRef,
+  type CinematicMoveOptions,
   type CinematicStep,
   type GhostPiece,
   type PieceColor,
@@ -966,6 +968,57 @@ const ENPASSANT_FEN = '4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1';
 const ENPASSANT_DONE_FEN = '4k3/8/3P4/8/8/8/8/4K3 b - - 0 1';
 const CASTLE_FEN = 'r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1';
 const CASTLE_DONE_FEN = 'r3k2r/8/8/8/8/8/8/R4RK1 b kq - 1 1';
+/** Greek gift: Bxh7+ is the textbook sacrifice. */
+const SACRIFICE_FEN = 'r1bq1rk1/pppn1ppp/4p3/3pP3/1b1P4/2NB1N2/PPP2PPP/R1BQK2R w KQ - 0 8';
+const KNIGHT_FEN = 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3';
+const ROOK_LIFT_FEN = '4k3/p3p3/8/8/8/8/8/4R1K1 w - - 0 1';
+const RAM_FEN = '3rk3/8/8/8/8/8/8/3RK3 w - - 0 1';
+
+interface ChoreoDemo {
+  fen: string;
+  from: Square;
+  to: Square;
+  options: CinematicMoveOptions;
+  /** Camera push-in on the destination, if any. */
+  zoom?: number;
+  intro: string;
+  outro: string;
+}
+
+const CHOREO: Record<string, ChoreoDemo> = {
+  quiet: {
+    fen: CINEMATIC_FEN, from: 'c4', to: 'b3', options: { style: 'quiet' },
+    intro: 'Quiet: a micro-crouch, a whisper of lift and a long, weighted deceleration.',
+    outro: 'Bb3 — no bounce; a thin gold ring breathes out and one glint crosses the piece.',
+  },
+  sacrifice: {
+    fen: SACRIFICE_FEN, from: 'd3', to: 'h7', options: { style: 'sacrifice' }, zoom: 1.3,
+    intro: 'Sacrifice: the bishop is offered — it rises into a shaft of warm light as embers gather on h7.',
+    outro: 'Bxh7+ — the light dims as the price is paid; the pawn dissolves into ash.',
+  },
+  charge: {
+    fen: KNIGHT_FEN, from: 'f3', to: 'e5', options: { style: 'charge' }, zoom: 1.3,
+    intro: 'Charge: the knight rears, then two powerful hops along the L with a dust kick at each strike.',
+    outro: 'Nxe5 — the pawn is kicked over onto its side and slides off the square.',
+  },
+  rookLift: {
+    fen: ROOK_LIFT_FEN, from: 'e1', to: 'e7', options: { style: 'rookLift' },
+    intro: 'Rook lift: the rook rises straight up, glides down the file at height, then drops.',
+    outro: 'Rxe7+ — a weighted landing with a dust ring; the pawn topples.',
+  },
+  thunder: {
+    fen: CINEMATIC_FEN, from: 'f3', to: 'f7', options: { style: 'thunder' }, zoom: 1.3,
+    intro: 'Thunder: the queen leaves toward the camera — watch its shadow grow on f7 as it falls.',
+    outro: 'Qxf7# — crater ring, cracks in the wood, debris and a heavy shake; the pawn shatters.',
+  },
+  ram: {
+    fen: RAM_FEN, from: 'd1', to: 'd8', options: { style: 'ram' },
+    intro: 'Ram: the rook pulls back, then charges down the file, kicking up dust over every square.',
+    outro: 'Rxd8+ — the rook is knocked back off the board; the rammer rocks to a stop.',
+  },
+};
+
+const CAPTURE_EFFECTS: CaptureEffect[] = ['shatter', 'topple', 'knockback', 'dissolve'];
 
 export function CinematicStudio({ theme }: { theme: BoardTheme }) {
   const boardRef = useRef<ChessiroCanvasRef>(null);
@@ -1139,25 +1192,22 @@ export function CinematicStudio({ theme }: { theme: BoardTheme }) {
   const playEnPassant = useCallback(async () => {
     if (busy || !boardRef.current) return;
     setBusy(true);
-    setStatus('En passant: the captured pawn is pulled into a vortex as the pawn slides past.');
+    setStatus('En passant: the pawn shoulders past — and the pawn beside it is the one knocked away.');
     try {
       resetTo(() => posFromFen(ENPASSANT_FEN));
       await sleep(400);
       const playback = boardRef.current.playCinematic([
-        { type: 'camera', action: 'zoomTo', square: 'd6', options: { scale: 1.7 } },
+        { type: 'camera', action: 'zoomTo', square: 'd6', options: { scale: 1.6 } },
         {
-          type: 'parallel',
-          steps: [
-            { type: 'move', from: 'e5', to: 'd6', options: { style: 'great' } },
-            { type: 'implode', square: 'd5' },
-          ],
+          type: 'move', from: 'e5', to: 'd6',
+          options: { style: 'ram', captureSquare: 'd5', captureEffect: 'topple', impactShake: { intensity: 3 } },
         },
         { type: 'call', fn: () => commitFen(ENPASSANT_DONE_FEN, { from: 'e5', to: 'd6' }) },
         { type: 'wait', ms: 300 },
         { type: 'camera', action: 'zoomOut' },
       ]);
       await playback.finished;
-      setStatus('exd6 e.p. — implode() collapses the d5 pawn into a swirling vortex on contact.');
+      setStatus("exd6 e.p. — captureSquare: 'd5' sends the capture effect to the pawn that was actually taken.");
     } finally {
       setBusy(false);
     }
@@ -1166,21 +1216,63 @@ export function CinematicStudio({ theme }: { theme: BoardTheme }) {
   const playCastle = useCallback(async () => {
     if (busy || !boardRef.current) return;
     setBusy(true);
-    setStatus('Castling: king and rook lift, spin in 3D and swap places at once.');
+    setStatus('Castling: the king walks the back rank while the rook rises and vaults over it.');
     try {
       resetTo(() => posFromFen(CASTLE_FEN));
       await sleep(400);
       const playback = boardRef.current.playCinematic([
-        { type: 'castleSwap', kingFrom: 'e1', kingTo: 'g1', rookFrom: 'h1', rookTo: 'f1' },
+        {
+          type: 'castleSwap', kingFrom: 'e1', kingTo: 'g1', rookFrom: 'h1', rookTo: 'f1',
+          options: { style: 'vault' },
+        },
         { type: 'call', fn: () => commitFen(CASTLE_DONE_FEN, { from: 'e1', to: 'g1' }) },
-        { type: 'burst', square: 'g1', options: { kind: 'sparkles', color: '#8fd0ff' } },
       ]);
       await playback.finished;
-      setStatus('O-O — castleSwap() flies both pieces at once; the rook arcs lower so they never collide.');
+      setStatus("O-O — castleSwap({ style: 'vault' }): both pieces touch down on the same frame.");
     } finally {
       setBusy(false);
     }
   }, [busy, resetTo, commitFen]);
+
+  const playChoreo = useCallback(async (key: string, override?: Partial<CinematicMoveOptions>) => {
+    const demo = CHOREO[key];
+    if (busy || !boardRef.current || !demo) return;
+    setBusy(true);
+    setStatus(demo.intro);
+    try {
+      resetTo(() => posFromFen(demo.fen));
+      await sleep(400);
+      const steps: CinematicStep[] = [
+        { type: 'move', from: demo.from, to: demo.to, options: { ...demo.options, ...override } },
+        { type: 'call', fn: () => commitInstant(demo.from, demo.to) },
+      ];
+      if (demo.zoom) {
+        steps.unshift({ type: 'camera', action: 'zoomTo', square: demo.to, options: { scale: demo.zoom } });
+        steps.push({ type: 'wait', ms: 350 }, { type: 'camera', action: 'zoomOut' });
+      }
+      await boardRef.current.playCinematic(steps).finished;
+      setStatus(demo.outro);
+    } finally {
+      setBusy(false);
+    }
+  }, [busy, resetTo, commitInstant]);
+
+  const playCaptureEffect = useCallback(async (effect: CaptureEffect) => {
+    if (busy || !boardRef.current) return;
+    setBusy(true);
+    setStatus(`Capture effect '${effect}' on a slam: Nxe5.`);
+    try {
+      resetTo(() => posFromFen(KNIGHT_FEN));
+      await sleep(400);
+      await boardRef.current.playCinematic([
+        { type: 'move', from: 'f3', to: 'e5', options: { style: 'slam', captureEffect: effect, flash: false, shockwave: false, dust: true } },
+        { type: 'call', fn: () => commitInstant('f3', 'e5') },
+      ]).finished;
+      setStatus(`captureEffect: '${effect}' — works with any style.`);
+    } finally {
+      setBusy(false);
+    }
+  }, [busy, resetTo, commitInstant]);
 
   const playThreatVision = useCallback(async () => {
     if (busy || !boardRef.current) return;
@@ -1308,14 +1400,37 @@ export function CinematicStudio({ theme }: { theme: BoardTheme }) {
             </p>
           </Panel>
 
+          <Panel title="Piece choreography">
+            <button onClick={() => playChoreo('quiet')} disabled={busy} className="btn btn-block">Quiet glide (Bb3)</button>
+            <button onClick={() => playChoreo('sacrifice')} disabled={busy} className="btn btn-block">Sacrifice (Bxh7+)</button>
+            <button onClick={() => playChoreo('charge')} disabled={busy} className="btn btn-block">Knight charge (Nxe5)</button>
+            <button onClick={() => playChoreo('rookLift')} disabled={busy} className="btn btn-block">Rook lift (Rxe7+)</button>
+            <button onClick={() => playChoreo('thunder')} disabled={busy} className="btn btn-block">Thunder strike (Qxf7#)</button>
+            <button onClick={() => playChoreo('ram')} disabled={busy} className="btn btn-block">Ram (Rxd8+)</button>
+            <div className="grid grid-cols-2 gap-1.5">
+              {CAPTURE_EFFECTS.map((effect) => (
+                <button key={effect} onClick={() => playCaptureEffect(effect)} disabled={busy} className="btn btn-block">
+                  {`Slam + ${effect}`}
+                </button>
+              ))}
+            </div>
+            <p className="note">
+              New <C>style</C> values: <C>quiet</C>, <C>sacrifice</C>, <C>charge</C>, <C>rookLift</C>,{' '}
+              <C>thunder</C> and <C>ram</C> — anticipation, gravity, squash and contact shadows that
+              shrink with height. <C>captureEffect</C> picks how the victim leaves: <C>shatter</C>,{' '}
+              <C>topple</C>, <C>knockback</C>, <C>dissolve</C> or the classic <C>blast</C>.
+            </p>
+          </Panel>
+
           <Panel title="Special moves">
             <button onClick={playPromotion} disabled={busy} className="btn btn-block">Promotion (e8=Q)</button>
             <button onClick={playEnPassant} disabled={busy} className="btn btn-block">En passant (exd6)</button>
             <button onClick={playCastle} disabled={busy} className="btn btn-block">Castling (O-O)</button>
             <button onClick={playThreatVision} disabled={busy} className="btn btn-block">Threat vision</button>
             <p className="note">
-              <C>promotionBeam</C>, <C>implode</C>, <C>castleSwap</C>, <C>spotlight</C> and <C>drawLaser</C> —
-              board-relative overlays, usable as script steps or one-off calls.
+              <C>promotionBeam</C>, <C>castleSwap</C> (<C>{"style: 'vault'"}</C>), <C>spotlight</C> and{' '}
+              <C>drawLaser</C> — board-relative overlays, usable as script steps or one-off calls. En passant
+              passes <C>captureSquare</C> so the capture effect lands on the pawn actually taken.
             </p>
           </Panel>
 
